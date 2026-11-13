@@ -17,8 +17,9 @@
    (%errno :type fixnum :initarg :errno
            :initform xyz.shunter.wayflan.ffi:*errno*))
   (:report (lambda (c s)
-             (with-slots (%summary %errno) c)
-             (format s "~A: ~A" c (xyz.shunter.wayflan.ffi:strerror s))))
+             (with-slots (%summary %errno) c
+               (format s "~A: ~A" %summary
+                       (xyz.shunter.wayflan.ffi:strerror %errno)))))
   (:documentation
     "Error signaled due to an issue in a Wayland connection's underlying socket"))
 

@@ -274,3 +274,11 @@
       (is = 4 (wire:read-fd mocket))
       (is string= "hello" (wire:read-wl-string buf))
       (is equalp #(10 20 30 40 50) (wire:read-wl-array buf)))))
+
+(define-test socket-error-report
+  (is string= (format nil "Cannot write to socket: ~A" (ffi:strerror ffi:+epipe+))
+      (princ-to-string (make-condition 'wl-socket-error
+                                       :summary "Cannot write to socket"
+                                       :errno ffi:+epipe+)))
+  (finish (princ-to-string (make-condition 'wl-socket-error
+                                           :summary "Cannot close stream"))))
