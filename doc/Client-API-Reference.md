@@ -65,7 +65,7 @@ of event.
 
 **Description:**
 
-An invalid proxy. Represents a proxy that has been **proxy-destroy**ed and should no longer be operated on.
+An invalid proxy. Represents a proxy that has been **proxy-destroy**ed and should no longer be operated on. **wl-display-dispatch-event** discards events the server sends to a destroyed proxy, and passes NIL for an event argument that names one.
 
 ## [Class] __wl-display__ (__wl-proxy__)
 

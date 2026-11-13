@@ -130,5 +130,6 @@ This package defines Wayland protocol CLOS objects, a function that parses a pro
            #:read-wl-fixed
            #:read-wl-string
            #:read-wl-array
+           #:discard-wl-message
            #:with-incoming-message)
   (:documentation "PRIVATE: This package is private to Wayflan, and its API is susceptible to change. Please do not use this package in your own code."))

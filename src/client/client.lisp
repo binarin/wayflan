@@ -49,7 +49,11 @@
    (%event-table :type (vector %wl-event-function)
                  :initform (make-array 0
                                        :element-type '%wl-event-function
-                                       :adjustable t)))
+                                       :adjustable t))
+   (%event-fd-counts :type (vector fixnum)
+                     :initform (make-array 0
+                                           :element-type 'fixnum
+                                           :adjustable t)))
   (:documentation
     "Metaclass to all wl-proxy subclasses. Stores the interface version, regitry name, and event dispatching methods."))
 
@@ -92,7 +96,9 @@
                       `((>= (wl-proxy-version ,proxy) ,version)))))))
 
 (defclass wl-destroyed-proxy (wl-proxy)
-  ()
+  ((%former-class :initarg :former-class
+                  :initform nil
+                  :reader %former-class))
   (:documentation "A proxy that has since been deleted by the server."))
 
 (defclass wl-display (wl-proxy)
@@ -146,6 +152,13 @@
       (error 'wl-message-error
              :summary (format nil "Object ID ~D doesn't exist" id))))
 
+(defun %find-live-proxy (display id)
+  "Return the proxy with ID, or NIL when it is destroyed.
+Signal WL-MESSAGE-ERROR when no proxy has ID."
+  (let ((proxy (%find-proxy! display id)))
+    (unless (typep proxy 'wl-destroyed-proxy)
+      proxy)))
+
 (defun %set-proxy (display id new-proxy)
   "Assign a proxy with the given id to the table. Return NEW-PROXY."
   (setf (%wl-proxy-id new-proxy) id
@@ -153,7 +166,8 @@
 
 (defun %destroy-proxy (proxy)
   (declare (type wl-proxy proxy))
-  (change-class proxy 'wl-destroyed-proxy))
+  (unless (typep proxy 'wl-destroyed-proxy)
+    (change-class proxy 'wl-destroyed-proxy :former-class (class-of proxy))))
 
 (defgeneric destroy-proxy (proxy)
   (:documentation "Delist the proxy from its display and mark it as destroyed.")
@@ -233,6 +247,21 @@
     (funcall (the %wl-event-function (aref %event-table opcode))
              sender buffer)))
 
+;; Discard an event sent to the destroyed proxy SENDER with the given OPCODE
+;; and with-incoming-message BUFFER, closing the fds it carries.
+(defun %drop-event (sender opcode buffer)
+  (let* ((class (%former-class sender))
+         (fd-count (if (and (typep class 'wl-interface-class)
+                            (< opcode (length (slot-value class '%event-fd-counts))))
+                       (aref (slot-value class '%event-fd-counts) opcode)
+                       0))
+         (socket (%wl-display-socket (wl-proxy-display sender))))
+    (dotimes (i fd-count)
+      (let ((fd (read-fd socket)))
+        (when fd
+          (xyz.shunter.wayflan.ffi:close-fd fd))))
+    (discard-wl-message buffer)))
+
 ;; Display management
 
 (defun display-pathname (&optional display-name)
@@ -289,6 +318,7 @@ underlying stream when WL-DISPLAY-DISCONNECT is called."
 
 (defun wl-display-dispatch-event (display)
   "Read and dispatch the display's next event, or event if more than one is buffered.
+Events sent to a destroyed proxy are discarded and still counted.
 Return the number of events processed."
   (do (sender (events 0 (1+ events)))
       ((and (plusp events)
@@ -297,8 +327,10 @@ Return the number of events processed."
       (declare (type fixnum events))
       (with-incoming-message ((%wl-display-socket display) sender-id opcode buffer)
         (setf sender (%find-proxy! display sender-id))
-        (%dispatch-event
-          sender (%read-event sender opcode buffer)))))
+        (if (typep sender 'wl-destroyed-proxy)
+            (%drop-event sender opcode buffer)
+            (%dispatch-event
+              sender (%read-event sender opcode buffer))))))
 
 
 
@@ -625,7 +657,7 @@ OPTIONS:
                            :object-id (read-wl-uint ,buffer))))
                    ((:object &key interface allow-null)
                     (@and
-                      `(%find-proxy! (wl-proxy-display ,proxy) id)
+                      `(%find-live-proxy (wl-proxy-display ,proxy) id)
                       (if allow-null
                           `(unless (zerop id) ,|@|)
                           @)
@@ -633,10 +665,11 @@ OPTIONS:
                               (proxy ,|@|))
                          ,(when interface
                             (@and
-                              `(check-type proxy ,interface)
-                              (if allow-null
-                                  `(when proxy ,|@|)
-                                  @)))
+                              `(unless (typep proxy ',interface)
+                                 (error 'wl-message-error
+                                        :summary (format nil "Object ID ~D is a ~S, not a ~S"
+                                                         id (type-of proxy) ',interface)))
+                              `(when proxy ,|@|)))
                          proxy)))
                    (((:int :uint) &key enum)
                     (@and
@@ -674,6 +707,14 @@ OPTIONS:
                                                    ',name ,since ,proxy (wl-proxy-version ,proxy)))))
 
                      (list ',name ,@(mapcar #'arg-to-form arg-specifiers)))))
+           (let ((fd-counts (slot-value (find-class ',interface)
+                                        '%event-fd-counts)))
+             (unless (< ,opcode (length fd-counts))
+               (adjust-array fd-counts (1+ ,opcode) :initial-element 0))
+             (setf (aref fd-counts ,opcode)
+                   ,(count :fd arg-specifiers
+                           :test #'%wltype=
+                           :key (curry #'%sgetf :type))))
            ',name)))))
 
 

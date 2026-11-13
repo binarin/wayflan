@@ -127,3 +127,15 @@
   (make-array (length octets)
               :element-type 'xyz.shunter.wayflan::octet
               :initial-contents octets))
+
+(defun dup-fd (fd)
+  "Return a new file descriptor that duplicates FD."
+  (let ((new-fd (cffi:foreign-funcall "dup" :int fd :int)))
+    (assert (not (minusp new-fd)))
+    new-fd))
+
+(defun fd-open-p (fd)
+  "Return true when FD names an open file descriptor."
+  ;; The literal 1 is F_GETFD, which is 1 on Linux and the BSDs.
+  (not (minusp (cffi:foreign-funcall-varargs
+                 "fcntl" (:int fd :int 1) :int))))

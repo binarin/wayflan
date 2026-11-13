@@ -81,6 +81,14 @@
    (x2 :type (:uint :enum wf-testable.bitfield-enum))
    (x3 :type (:uint :enum wf-testable.funny-bitfield-enum))))
 
+(client:define-event (:receive-fd wf-testable 2)
+  ((fd :type :fd)))
+
+(client:define-event (:receive-wf-testable wf-testable 3)
+  ((value :type (:object :interface wf-testable))))
+
+(client:define-event (:receive-object wf-testable 4)
+  ((object :type :object)))
 
 (define-test client-api
   (define-test client-api.define-interface
@@ -244,6 +252,129 @@
 
     (client:wl-display-dispatch-event display)
     (is = 1 count)))
+
+(define-test client.destroyed-proxy-events
+  (let* ((mocket (make-instance 'mock-socket))
+         (display (client:wl-display-connect mocket))
+         (dead (client::%make-proxy 'wf-testable display))
+         (live (client::%make-proxy 'wf-testable display))
+         (dead-count 0)
+         (live-count 0))
+    (next-message
+      ;; wf-testable@2.empty
+      mocket 2 0
+      ())
+    (next-message
+      ;; wf-testable@2.receive-enums
+      mocket 2 1
+      '(1 6 5))
+    (next-message
+      ;; wf-testable@3.empty
+      mocket 3 0
+      ())
+    (finish-mock mocket)
+
+    (push (lambda (&rest event)
+            (declare (ignore event))
+            (incf dead-count))
+          (client:wl-proxy-hooks dead))
+    (push (client:evelambda
+            (:empty ()
+             (incf live-count)))
+          (client:wl-proxy-hooks live))
+    (client:destroy-proxy dead)
+
+    (is = 3 (client:wl-display-dispatch-event display)
+        "Events sent to a destroyed proxy are counted")
+    (is = 0 dead-count)
+    (is = 1 live-count)
+
+    (client:wl-display-disconnect display)))
+
+(define-test client.destroyed-proxy-fds
+  (let* ((mocket (make-instance 'mock-socket))
+         (display (client:wl-display-connect mocket))
+         (dead (client::%make-proxy 'wf-testable display))
+         (live (client::%make-proxy 'wf-testable display))
+         (fd-a (dup-fd 2))
+         (fd-b (dup-fd 2))
+         received)
+    (true (fd-open-p fd-a))
+    (next-message
+      ;; wf-testable@2.receive-fd
+      mocket 2 2
+      ())
+    (next-fd mocket fd-a)
+    (next-message
+      ;; wf-testable@3.receive-fd
+      mocket 3 2
+      ())
+    (next-fd mocket fd-b)
+    (finish-mock mocket)
+
+    (push (client:evelambda
+            (:receive-fd (fd)
+             (setf received fd)))
+          (client:wl-proxy-hooks live))
+    (client:destroy-proxy dead)
+
+    (is = 2 (client:wl-display-dispatch-event display))
+    (is = fd-b received
+        "The live proxy receives its own fd, not the dropped one")
+    (false (fd-open-p fd-a)
+           "The fd of a dropped event is closed")
+    (true (fd-open-p fd-b))
+
+    (ffi:close-fd fd-b)
+    (client:wl-display-disconnect display)))
+
+(define-test client.destroyed-proxy-arguments
+  (let* ((mocket (make-instance 'mock-socket))
+         (display (client:wl-display-connect mocket))
+         (live (client::%make-proxy 'wf-testable display))
+         (dead (client::%make-proxy 'wf-testable display))
+         (arguments ()))
+    (next-message
+      ;; wf-testable@2.receive-wf-testable
+      mocket 2 3
+      '(;; value (:object wf-testable) = destroyed wf-testable@3
+        3))
+    (next-message
+      ;; wf-testable@2.receive-object
+      mocket 2 4
+      '(;; object :object = destroyed wf-testable@3
+        3))
+    (finish-mock mocket)
+
+    (push (lambda (name &rest args)
+            (declare (ignore name))
+            (push (first args) arguments))
+          (client:wl-proxy-hooks live))
+    (client:destroy-proxy dead)
+
+    (is = 2 (client:wl-display-dispatch-event display))
+    (is equal '(nil nil) arguments
+        "Arguments naming a destroyed proxy arrive as NIL")
+
+    (client:wl-display-disconnect display)))
+
+(define-test client.wrong-interface-argument
+  (let* ((mocket (make-instance 'mock-socket))
+         (display (client:wl-display-connect mocket))
+         (live (client::%make-proxy 'wf-testable display)))
+    (declare (ignore live))
+    (next-message
+      ;; wf-testable@2.receive-wf-testable
+      mocket 2 3
+      '(;; value (:object wf-testable) = #<wl-display :id 1>
+        1))
+    (finish-mock mocket)
+
+    (fail (client:wl-display-dispatch-event display)
+          'client:wl-message-error
+          "An argument of the wrong interface signals a message error")
+
+    (client:wl-display-disconnect display)))
 
 
 

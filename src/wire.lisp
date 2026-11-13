@@ -664,6 +664,10 @@ in the circular buffer and return the number of iovecs used."
         :element-type 'xyz.shunter.wayflan::octet)
       (incf-buf buffer body-size))))
 
+(defun discard-wl-message (buffer)
+  "Skip the unread remainder of BUFFER."
+  (incf-buf buffer (- (buf-size buffer) (buf-offset buffer))))
+
 (defmacro with-incoming-message ((socket sender-id opcode buf) &body body)
   (with-gensyms (carray size)
     `(%call-with-message
