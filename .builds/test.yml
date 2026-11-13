@@ -8,7 +8,7 @@ packages:
 secrets:
   - c0c0dbc4-7244-4b80-8788-78abb5612b5e
 sources:
-  - git@git.sr.ht:~shunter/wayflan
+  - https://git.sr.ht/~shunter/wayflan
 tasks:
   - install-roswell: |
       wget --no-verbose -O- https://github.com/roswell/roswell/releases/download/v$ROSWELL_RELEASE/roswell-$ROSWELL_RELEASE-linux-x86_64.tar.bz2 | tar -jx
