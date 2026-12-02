@@ -217,7 +217,11 @@
         #(104 101 108 111
           0 255 254 253)
         4
-        #(104 101 108 0)))
+        #(104 101 108 0)
+        1
+        #(0 255 254 253)
+        0
+        #()))
     (finish-mock mocket)
 
     (wire:with-incoming-message (mocket sender-id opcode buf)
@@ -226,7 +230,9 @@
 
       (is string= "hello world" (wire:read-wl-string buf))
       (is string= "helo" (wire:read-wl-string buf))
-      (is string= "hel" (wire:read-wl-string buf)))))
+      (is string= "hel" (wire:read-wl-string buf))
+      (is string= "" (wire:read-wl-string buf))
+      (false (wire:read-wl-string buf)))))
 
 (define-test send-various
   (let ((mocket (make-instance 'mock-socket)))
