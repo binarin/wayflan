@@ -450,8 +450,12 @@ OPTIONS:
            (error "Unknown enum value ~S ~S" enum value))))
 
 (defun %decode-standard-enum (enum table value)
-  (car (or (find value table :key #'cdr :test #'=)
-           (error "Unknown enum value ~S ~S" enum value))))
+  "Return the keyword for VALUE in ENUM's TABLE, or VALUE itself if the
+protocol definition predates it. Protocols may add enum entries in any
+release, e.g. new wl_shm formats."
+  (declare (ignore enum))
+  (let ((entry (find value table :key #'cdr :test #'=)))
+    (if entry (car entry) value)))
 
 (defun %encode-bitfield-enum (enum table values)
   (let ((result 0))

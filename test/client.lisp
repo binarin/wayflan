@@ -253,6 +253,27 @@
     (client:wl-display-dispatch-event display)
     (is = 1 count)))
 
+(define-test client.unknown-standard-enum-value
+  (let* ((mocket (make-instance 'mock-socket))
+         (display (client:wl-display-connect mocket))
+         (testable (client::%make-proxy 'wf-testable display))
+         (count 0))
+    (next-message
+      ;; wf-testable@2.receive-enums, x1 = 42: not in the enum
+      mocket 2 1
+      '(42 6 5))
+    (finish-mock mocket)
+
+    (push (client:evelambda
+            (:receive-enums (x1 x2 x3)
+             (declare (ignore x2 x3))
+             (incf count)
+             (is = 42 x1)))
+          (client:wl-proxy-hooks testable))
+
+    (client:wl-display-dispatch-event display)
+    (is = 1 count)))
+
 (define-test client.destroyed-proxy-events
   (let* ((mocket (make-instance 'mock-socket))
          (display (client:wl-display-connect mocket))
